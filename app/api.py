@@ -17,6 +17,7 @@ from app.github_events import (
     InvalidSignatureError,
     MalformedEventError,
     parse_issue_event,
+    parse_pull_request_event,
     verify_signature,
 )
 from app.models import Task
@@ -99,6 +100,8 @@ async def github_webhook(
         logger.warning("webhook_signature_rejected")
         raise HTTPException(status_code=401, detail="invalid signature") from None
 
+    if x_github_event == "pull_request":
+        return _handle_pull_request_payload(service, body)
     if x_github_event is not None and x_github_event != "issues":
         return _rejected("unsupported_event", f"event '{x_github_event}' is ignored")
 
@@ -154,6 +157,23 @@ def _handle_payload(service: MaintenanceService, body: bytes) -> JSONResponse:
         return _rejected("malformed_event", str(exc))
 
     result = service.handle_issue_event(event)
+    return JSONResponse(status_code=202, content=result.to_payload())
+
+
+def _handle_pull_request_payload(
+    service: MaintenanceService, body: bytes
+) -> JSONResponse:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return _rejected("malformed_payload", "request body is not valid JSON")
+
+    try:
+        event = parse_pull_request_event(payload)
+    except MalformedEventError as exc:
+        return _rejected("malformed_event", str(exc))
+
+    result = service.handle_pull_request_event(event)
     return JSONResponse(status_code=202, content=result.to_payload())
 
 

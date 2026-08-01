@@ -38,6 +38,27 @@ class IssueEvent(BaseModel):
     is_pull_request: bool
 
 
+class PullRequestEvent(BaseModel):
+    """A parsed and structurally valid GitHub ``pull_request`` event."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: str
+    repository_full_name: str
+    pr_url: str
+    pr_state: str
+    merged: bool
+    created_at: str
+    merged_at: str | None
+    closed_at: str | None
+
+
+class PullRequestState(str, Enum):
+    OPEN = "open"
+    MERGED = "merged"
+    CLOSED = "closed"
+
+
 class DecisionReason(str, Enum):
     ELIGIBLE = "eligible"
     UNSUPPORTED_ACTION = "unsupported_action"
@@ -47,6 +68,7 @@ class DecisionReason(str, Enum):
     ISSUE_NOT_OPEN = "issue_not_open"
     ISSUE_IS_PULL_REQUEST = "issue_is_pull_request"
     DUPLICATE_TASK = "duplicate_task"
+    NO_MATCHING_TASK = "no_matching_task"
 
 
 class PolicyDecision(BaseModel):
@@ -70,6 +92,9 @@ class Task(BaseModel):
     devin_session_id: str | None = None
     devin_session_url: str | None = None
     pr_url: str | None = None
+    pr_state: PullRequestState | None = None
+    pr_merged_at: str | None = None
+    review_latency_seconds: float | None = None
     validation_summary: str | None = None
     blocker_reason: str | None = None
     created_at: str

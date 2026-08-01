@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 
-from app.models import IssueEvent
+from app.models import IssueEvent, PullRequestEvent
 
 SIGNATURE_PREFIX = "sha256="
 
@@ -92,6 +92,62 @@ def parse_issue_event(payload: object) -> IssueEvent:
         added_label=added_label,
         is_pull_request=isinstance(issue.get("pull_request"), dict),
     )
+
+
+def parse_pull_request_event(payload: object) -> PullRequestEvent:
+    """Parse a GitHub ``pull_request`` webhook payload into a typed event."""
+    if not isinstance(payload, dict):
+        raise MalformedEventError("payload must be a JSON object")
+
+    action = payload.get("action")
+    if not isinstance(action, str) or not action:
+        raise MalformedEventError("missing action")
+
+    repository = payload.get("repository")
+    if not isinstance(repository, dict):
+        raise MalformedEventError("missing repository")
+    repository_full_name = repository.get("full_name")
+    if not isinstance(repository_full_name, str) or not repository_full_name:
+        raise MalformedEventError("missing repository.full_name")
+
+    pull_request = payload.get("pull_request")
+    if not isinstance(pull_request, dict):
+        raise MalformedEventError("missing pull_request")
+
+    html_url = pull_request.get("html_url")
+    if not isinstance(html_url, str) or not html_url:
+        raise MalformedEventError("missing pull_request.html_url")
+
+    state = pull_request.get("state")
+    if not isinstance(state, str) or not state:
+        raise MalformedEventError("missing pull_request.state")
+
+    merged = pull_request.get("merged")
+    if not isinstance(merged, bool):
+        raise MalformedEventError("missing pull_request.merged")
+
+    created_at = pull_request.get("created_at")
+    if not isinstance(created_at, str) or not created_at:
+        raise MalformedEventError("missing pull_request.created_at")
+
+    return PullRequestEvent(
+        action=action,
+        repository_full_name=repository_full_name,
+        pr_url=html_url,
+        pr_state=state,
+        merged=merged,
+        created_at=created_at,
+        merged_at=_optional_str(pull_request.get("merged_at"), "merged_at"),
+        closed_at=_optional_str(pull_request.get("closed_at"), "closed_at"),
+    )
+
+
+def _optional_str(raw: object, field: str) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise MalformedEventError(f"pull_request.{field} must be a string when present")
+    return raw
 
 
 def _parse_labels(raw: object) -> tuple[str, ...]:
