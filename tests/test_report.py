@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from app.models import Task, TaskStatus
-from app.service import REPORT_DEFINITION
+from app.service import REPORT_DEFINITION, REVIEW_DEFINITION
 
 
 def _add_task(
@@ -41,7 +41,14 @@ def test_empty_report_uses_null_instead_of_invented_values(service) -> None:
         "success_rate": None,
         "median_elapsed_seconds": None,
         "estimated_engineer_hours_released": 0,
+        "delivered_pull_requests": 0,
+        "merged_pull_requests": 0,
+        "closed_unmerged_pull_requests": 0,
+        "pull_requests_awaiting_review": 0,
+        "merge_rate": None,
+        "median_review_latency_seconds": None,
         "definition": REPORT_DEFINITION,
+        "review_definition": REVIEW_DEFINITION,
     }
 
 

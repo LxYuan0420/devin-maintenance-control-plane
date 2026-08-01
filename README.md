@@ -117,7 +117,7 @@ as `202 {"accepted": false, "reason": "repository_not_allowed"}`.
    - Payload URL: `https://<public-host>/webhooks/github`
    - Content type: `application/json`
    - Secret: the same `WEBHOOK_SECRET` value the service runs with
-   - Events: **Issues** only
+   - Events: **Issues** and **Pull requests** only
 3. Create the approved issue, finish its acceptance criteria, then apply `low-risk`
    followed by `devin-remediate`.
 4. Confirm the delivery shows `202` with `"accepted": true`, then follow the task with
@@ -150,15 +150,17 @@ curl -X POST https://<public-host>/webhooks/github \
 Rejected events return `202` with a machine-readable reason and never reach the Devin
 client. Reasons: `unsupported_event`, `malformed_payload`, `malformed_event`,
 `unsupported_action`, `repository_not_allowed`, `trigger_label_not_added`,
-`safety_label_missing`, `issue_not_open`, `issue_is_pull_request`, `duplicate_task`.
+`safety_label_missing`, `issue_not_open`, `issue_is_pull_request`, `duplicate_task`,
+`no_matching_task`.
 An invalid or missing signature is the one exception: it returns `401`.
 
 ## Observability
 
 Each task record carries: `id`, `repository`, `issue_number`, `issue_url`,
 `issue_title`, `issue_labels`, `status`, `devin_session_id`, `devin_session_url`,
-`pr_url`, `validation_summary`, `blocker_reason`, `created_at`, `completed_at`,
-`elapsed_seconds`, and `estimated_engineer_hours`.
+`pr_url`, `pr_state`, `pr_merged_at`, `review_latency_seconds`, `validation_summary`,
+`blocker_reason`, `created_at`, `completed_at`, `elapsed_seconds`, and
+`estimated_engineer_hours`.
 
 States:
 
@@ -182,8 +184,18 @@ and completes the task even while the session itself stays alive waiting for a h
 otherwise a session that opened its PR and then idled would be recorded as `blocked`.
 
 Structured logs are emitted for `task_accepted`, `event_rejected`,
-`session_created`, `task_status_changed`, `session_creation_failed`, and
-`session_poll_failed`.
+`session_created`, `task_status_changed`, `session_creation_failed`,
+`session_poll_failed`, and `pull_request_outcome_recorded`.
+
+### Review outcomes
+
+The same signed endpoint also accepts GitHub `pull_request` events, which is how the
+service learns what humans decided about the work it delegated — no GitHub token and no
+polling are involved. A `closed` or `reopened` event whose `pull_request.html_url`
+matches a task's `pr_url` sets `pr_state` (`merged`, `closed`, or `open`) and, on a
+merge, `pr_merged_at` and `review_latency_seconds` (PR opened → merged). Pull requests
+the service did not delegate are rejected with `no_matching_task`; the service still has
+no ability to merge anything.
 
 ### Business-impact proxy
 
@@ -198,13 +210,27 @@ Structured logs are emitted for `task_accepted`, `event_rejected`,
   "success_rate": null,
   "median_elapsed_seconds": null,
   "estimated_engineer_hours_released": 0,
-  "definition": "Estimated engineer hours released equals successful task count multiplied by the configured per-task estimate. It is a planning proxy, not realized savings."
+  "delivered_pull_requests": 0,
+  "merged_pull_requests": 0,
+  "closed_unmerged_pull_requests": 0,
+  "pull_requests_awaiting_review": 0,
+  "merge_rate": null,
+  "median_review_latency_seconds": null,
+  "definition": "Estimated engineer hours released equals successful task count multiplied by the configured per-task estimate. It is a planning proxy, not realized savings.",
+  "review_definition": "Merge rate and review latency are observed from GitHub pull_request events: the share of reviewed pull requests a human merged, and the wall-clock time from pull request opened to merged. Latency is elapsed time, not reviewer effort."
 }
 ```
 
 `estimated_engineer_hours_released` is a planning proxy — successful tasks multiplied by
 `ESTIMATED_ENGINEER_HOURS_PER_TASK` — not measured or realized savings. `success_rate`
 and `median_elapsed_seconds` are `null` until at least one task completes.
+
+`merge_rate` and `median_review_latency_seconds` are the opposite: observed outcomes
+rather than estimates. `merge_rate` counts merges over *reviewed* pull requests, so a PR
+still sitting in review neither helps nor hurts it and is reported separately as
+`pull_requests_awaiting_review`; both are `null` until a human closes or merges one.
+Review latency is wall-clock time, not reviewer effort — measuring the cost of a review
+in engineer-minutes needs data this service cannot see.
 
 ## Development
 

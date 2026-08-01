@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from enum import Enum
 from pathlib import Path
 
-from app.models import Task, TaskStatus
+from app.models import Task
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -21,6 +22,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     devin_session_id TEXT,
     devin_session_url TEXT,
     pr_url TEXT,
+    pr_state TEXT,
+    pr_merged_at TEXT,
+    review_latency_seconds REAL,
     validation_summary TEXT,
     blocker_reason TEXT,
     created_at TEXT NOT NULL,
@@ -36,11 +40,21 @@ _UPDATABLE_FIELDS = (
     "devin_session_id",
     "devin_session_url",
     "pr_url",
+    "pr_state",
+    "pr_merged_at",
+    "review_latency_seconds",
     "validation_summary",
     "blocker_reason",
     "completed_at",
     "elapsed_seconds",
 )
+
+
+_ADDED_COLUMNS = {
+    "pr_state": "pr_state TEXT",
+    "pr_merged_at": "pr_merged_at TEXT",
+    "review_latency_seconds": "review_latency_seconds REAL",
+}
 
 
 class DuplicateTaskError(Exception):
@@ -59,7 +73,18 @@ class TaskRepository:
         self._connection.row_factory = sqlite3.Row
         with self._lock:
             self._connection.executescript(_SCHEMA)
+            self._add_missing_columns()
             self._connection.commit()
+
+    def _add_missing_columns(self) -> None:
+        """Bring a database created by an earlier version up to the schema."""
+        existing = {
+            row["name"]
+            for row in self._connection.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        for column, ddl in _ADDED_COLUMNS.items():
+            if column not in existing:
+                self._connection.execute(f"ALTER TABLE tasks ADD COLUMN {ddl}")
 
     def close(self) -> None:
         with self._lock:
@@ -85,7 +110,7 @@ class TaskRepository:
             raise ValueError(f"cannot update fields: {sorted(unknown)}")
         values: dict[str, object] = {}
         for name, value in fields.items():
-            values[name] = value.value if isinstance(value, TaskStatus) else value
+            values[name] = value.value if isinstance(value, Enum) else value
         assignments = ", ".join(f"{name} = :{name}" for name in values)
         values["id"] = task_id
         with self._lock:
@@ -120,6 +145,14 @@ class TaskRepository:
             ).fetchall()
         return [_from_row(row) for row in rows]
 
+    def get_by_pr_url(self, repository: str, pr_url: str) -> Task | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM tasks WHERE repository = ? AND pr_url = ?",
+                (repository, pr_url),
+            ).fetchone()
+        return _from_row(row) if row else None
+
     def list_unfinished(self) -> list[Task]:
         """Tasks whose Devin session has not reached a terminal state yet."""
         with self._lock:
@@ -132,6 +165,7 @@ class TaskRepository:
 def _to_row(task: Task) -> dict[str, object]:
     data = task.model_dump()
     data["status"] = task.status.value
+    data["pr_state"] = task.pr_state.value if task.pr_state else None
     data["issue_labels"] = json.dumps(task.issue_labels)
     return data
 

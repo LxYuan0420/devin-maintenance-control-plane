@@ -20,6 +20,8 @@ from app.devin_client import (
 from app.models import (
     DecisionReason,
     IssueEvent,
+    PullRequestEvent,
+    PullRequestState,
     SessionSnapshot,
     Task,
     TaskStatus,
@@ -32,6 +34,15 @@ REPORT_DEFINITION = (
     "Estimated engineer hours released equals successful task count multiplied by "
     "the configured per-task estimate. It is a planning proxy, not realized savings."
 )
+
+REVIEW_DEFINITION = (
+    "Merge rate and review latency are observed from GitHub pull_request events: the "
+    "share of reviewed pull requests a human merged, and the wall-clock time from "
+    "pull request opened to merged. Latency is elapsed time, not reviewer effort."
+)
+
+# Only these actions can change a pull request's recorded outcome.
+PULL_REQUEST_ACTIONS = frozenset({"closed", "reopened"})
 
 
 class EventResult:
@@ -108,6 +119,53 @@ class MaintenanceService:
             reason=DecisionReason.ELIGIBLE.value,
             detail=decision.detail,
             task=self._dispatch_session(task, event),
+        )
+
+    def handle_pull_request_event(self, event: PullRequestEvent) -> EventResult:
+        """Record the human review outcome of a pull request the service delegated."""
+        if event.repository_full_name != self._settings.target_repository:
+            return _rejected_pr(
+                DecisionReason.REPOSITORY_NOT_ALLOWED,
+                "repository is not the configured target repository",
+            )
+        if event.action not in PULL_REQUEST_ACTIONS:
+            return _rejected_pr(
+                DecisionReason.UNSUPPORTED_ACTION,
+                f"pull request action '{event.action}' does not change the outcome",
+            )
+
+        task = self._repository.get_by_pr_url(event.repository_full_name, event.pr_url)
+        if task is None:
+            return _rejected_pr(
+                DecisionReason.NO_MATCHING_TASK,
+                "no delegated task owns this pull request",
+            )
+
+        if event.merged:
+            pr_state = PullRequestState.MERGED
+        elif event.action == "closed":
+            pr_state = PullRequestState.CLOSED
+        else:
+            pr_state = PullRequestState.OPEN
+
+        merged_at = event.merged_at if event.merged else None
+        updated = self._repository.update(
+            task.id,
+            pr_state=pr_state,
+            pr_merged_at=merged_at,
+            review_latency_seconds=(
+                _elapsed_seconds(event.created_at, merged_at) if merged_at else None
+            ),
+        )
+        logger.info(
+            "pull_request_outcome_recorded",
+            extra={"task_id": task.id, "pr_state": pr_state.value},
+        )
+        return EventResult(
+            accepted=True,
+            reason=DecisionReason.ELIGIBLE.value,
+            detail=f"pull request recorded as {pr_state.value}",
+            task=updated,
         )
 
     def _create_task(self, event: IssueEvent) -> Task:
@@ -277,6 +335,19 @@ class MaintenanceService:
             for task in completed
             if task.elapsed_seconds is not None
         ]
+        delivered = [task for task in succeeded if task.pr_url]
+        merged = [
+            task for task in delivered if task.pr_state == PullRequestState.MERGED
+        ]
+        rejected = [
+            task for task in delivered if task.pr_state == PullRequestState.CLOSED
+        ]
+        reviewed = merged + rejected
+        latencies = [
+            task.review_latency_seconds
+            for task in merged
+            if task.review_latency_seconds is not None
+        ]
         return {
             "active_tasks": len(tasks) - len(completed),
             "completed_tasks": len(completed),
@@ -291,7 +362,16 @@ class MaintenanceService:
             "estimated_engineer_hours_released": sum(
                 task.estimated_engineer_hours for task in succeeded
             ),
+            "delivered_pull_requests": len(delivered),
+            "merged_pull_requests": len(merged),
+            "closed_unmerged_pull_requests": len(rejected),
+            "pull_requests_awaiting_review": len(delivered) - len(reviewed),
+            "merge_rate": (round(len(merged) / len(reviewed), 4) if reviewed else None),
+            "median_review_latency_seconds": (
+                round(statistics.median(latencies), 2) if latencies else None
+            ),
             "definition": REPORT_DEFINITION,
+            "review_definition": REVIEW_DEFINITION,
         }
 
 
@@ -382,6 +462,11 @@ def _classify_terminal_output(
     )
 
 
+def _rejected_pr(reason: DecisionReason, detail: str) -> EventResult:
+    logger.info("event_rejected", extra={"reason": reason.value})
+    return EventResult(accepted=False, reason=reason.value, detail=detail, task=None)
+
+
 def _first_str(value: object) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
@@ -393,6 +478,6 @@ def _now_iso() -> str:
 
 
 def _elapsed_seconds(created_at: str, completed_at: str) -> float:
-    start = datetime.fromisoformat(created_at)
-    end = datetime.fromisoformat(completed_at)
+    start = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    end = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
     return round((end - start).total_seconds(), 2)
