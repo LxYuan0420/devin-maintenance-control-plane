@@ -123,6 +123,19 @@ as `202 {"accepted": false, "reason": "repository_not_allowed"}`.
 4. Confirm the delivery shows `202` with `"accepted": true`, then follow the task with
    `GET /tasks/{task_id}`.
 
+To replay a signed request by hand, hash the exact bytes and send them unmodified —
+`curl --data @file` strips newlines and will fail verification, so use `--data-binary`:
+
+```bash
+BODY=fixtures/issue_labeled.json
+SIG="sha256=$(openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" -hex < "$BODY" | awk '{print $NF}')"
+curl -X POST https://<public-host>/webhooks/github \
+  -H 'Content-Type: application/json' \
+  -H 'X-GitHub-Event: issues' \
+  -H "X-Hub-Signature-256: $SIG" \
+  --data-binary @"$BODY"
+```
+
 ## Endpoints
 
 | Endpoint | Behavior |
