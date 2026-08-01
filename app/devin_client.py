@@ -7,6 +7,9 @@ import httpx
 from app.models import SessionCreation, SessionSnapshot
 
 TERMINAL_SESSION_STATUSES = frozenset({"exit", "error", "suspended"})
+# A validated `outcome` means the agent filed its final report, even when the session
+# itself stays alive waiting for a human.
+FINAL_OUTCOMES = frozenset({"pr_opened", "blocked", "failed"})
 WAITING_STATUS_DETAILS = frozenset({"waiting_for_user", "waiting_for_approval"})
 
 REMEDIATION_OUTPUT_SCHEMA: dict = {

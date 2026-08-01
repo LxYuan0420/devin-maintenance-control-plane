@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from app import policy
 from app.config import SAFETY_LABEL, TRIGGER_LABEL, Settings
 from app.devin_client import (
+    FINAL_OUTCOMES,
     TERMINAL_SESSION_STATUSES,
     WAITING_STATUS_DETAILS,
     DevinApiError,
@@ -193,14 +194,23 @@ class MaintenanceService:
         validation_summary = _first_str(output.get("validation_summary"))
         blocker_reason = _first_str(output.get("blocker_reason"))
         outcome = _first_str(output.get("outcome"))
-        terminal = snapshot.status in TERMINAL_SESSION_STATUSES
+        terminal = (
+            snapshot.status in TERMINAL_SESSION_STATUSES or outcome in FINAL_OUTCOMES
+        )
 
         if pr_url:
             fields["pr_url"] = pr_url
         if validation_summary:
             fields["validation_summary"] = validation_summary
 
-        if snapshot.status == "error":
+        if outcome in FINAL_OUTCOMES:
+            status, blocker_reason = _classify_terminal_output(
+                outcome=outcome,
+                pr_url=pr_url,
+                validation_summary=validation_summary,
+                blocker_reason=blocker_reason,
+            )
+        elif snapshot.status == "error":
             status = TaskStatus.FAILED
             blocker_reason = blocker_reason or "Devin session ended in an error state"
         elif snapshot.status == "suspended":

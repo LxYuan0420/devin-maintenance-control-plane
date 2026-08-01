@@ -166,6 +166,52 @@ def test_successful_terminal_session_becomes_succeeded(
     assert updated.elapsed_seconds is not None
 
 
+def test_final_report_wins_over_a_session_still_waiting_for_the_user(
+    client, service, fixture_payload: dict
+) -> None:
+    _post_webhook(client, fixture_payload)
+    task = service.repository.list_all()[0]
+
+    updated = service.apply_snapshot(
+        task,
+        SessionSnapshot(
+            session_id="devin-test-session",
+            status="running",
+            status_detail="waiting_for_user",
+            pr_urls=["https://github.com/example-owner/superset/pull/99"],
+            structured_output={
+                "outcome": "pr_opened",
+                "summary": "Added q filtering support",
+                "pr_url": "https://github.com/example-owner/superset/pull/99",
+                "validation_summary": "pytest tests/extensions -q: 12 passed",
+            },
+        ),
+    )
+
+    assert updated.status is TaskStatus.SUCCEEDED
+    assert updated.completed_at is not None
+    assert service.repository.list_unfinished() == []
+
+
+def test_waiting_session_without_a_final_report_is_blocked(
+    client, service, fixture_payload: dict
+) -> None:
+    _post_webhook(client, fixture_payload)
+    task = service.repository.list_all()[0]
+
+    updated = service.apply_snapshot(
+        task,
+        SessionSnapshot(
+            session_id="devin-test-session",
+            status="running",
+            status_detail="waiting_for_user",
+        ),
+    )
+
+    assert updated.status is TaskStatus.BLOCKED
+    assert updated.completed_at is None
+
+
 def test_blocked_session_records_the_blocker(
     client, service, fixture_payload: dict
 ) -> None:
