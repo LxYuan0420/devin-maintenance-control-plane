@@ -177,7 +177,11 @@ accepted -> session_created -> in_progress -> succeeded
   output cannot support a trustworthy outcome record.
 
 Sessions are polled every 30 seconds; unfinished records resume polling on service
-start. Structured logs are emitted for `task_accepted`, `event_rejected`,
+start. A validated final `outcome` in the session's structured output is authoritative
+and completes the task even while the session itself stays alive waiting for a human —
+otherwise a session that opened its PR and then idled would be recorded as `blocked`.
+
+Structured logs are emitted for `task_accepted`, `event_rejected`,
 `session_created`, `task_status_changed`, `session_creation_failed`, and
 `session_poll_failed`.
 
