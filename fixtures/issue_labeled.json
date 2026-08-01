@@ -1,0 +1,64 @@
+{
+  "action": "labeled",
+  "label": {
+    "id": 7000000001,
+    "name": "devin-remediate",
+    "color": "0e8a16",
+    "default": false,
+    "description": "Approved for delegated Devin remediation"
+  },
+  "issue": {
+    "id": 2100000001,
+    "number": 4242,
+    "node_id": "I_examplenodeid",
+    "html_url": "https://github.com/example-owner/superset/issues/4242",
+    "url": "https://api.github.com/repos/example-owner/superset/issues/4242",
+    "title": "Support standard q filtering in the Extensions list API",
+    "state": "open",
+    "locked": false,
+    "user": {
+      "login": "example-owner",
+      "id": 1000001,
+      "type": "User"
+    },
+    "labels": [
+      {
+        "id": 7000000000,
+        "name": "low-risk",
+        "color": "c2e0c6",
+        "default": false,
+        "description": "Pre-approved low-risk maintenance work"
+      },
+      {
+        "id": 7000000001,
+        "name": "devin-remediate",
+        "color": "0e8a16",
+        "default": false,
+        "description": "Approved for delegated Devin remediation"
+      }
+    ],
+    "comments": 0,
+    "created_at": "2026-01-05T09:00:00Z",
+    "updated_at": "2026-01-05T09:15:00Z",
+    "closed_at": null,
+    "body": "## Problem\n\nThe Extensions list API endpoint does not honour the standard `q` filtering, ordering, and pagination parameter used by the rest of the REST API, so clients cannot filter the list server-side.\n\n## Acceptance criteria\n\n- The Extensions list endpoint accepts the standard `q` rison parameter for filters, ordering, and pagination.\n- Invalid `q` payloads return a 400 with a clear error message instead of a 500.\n- Existing callers that omit `q` keep the current behaviour.\n- A focused unit test covers filtering by name and one invalid-parameter case.\n\n## Out of scope\n\n- Any change to the extensions data model or to unrelated endpoints."
+  },
+  "repository": {
+    "id": 3100000001,
+    "name": "superset",
+    "full_name": "example-owner/superset",
+    "private": false,
+    "html_url": "https://github.com/example-owner/superset",
+    "default_branch": "master",
+    "owner": {
+      "login": "example-owner",
+      "id": 1000001,
+      "type": "User"
+    }
+  },
+  "sender": {
+    "login": "example-owner",
+    "id": 1000001,
+    "type": "User"
+  }
+}
